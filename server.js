@@ -17,7 +17,6 @@ app.use(express.urlencoded({ extended: true }));
 async function initializeStorage() {
   try {
     await fs.ensureDir(DATA_DIR);
-    
     if (!(await fs.pathExists(USERS_FILE))) {
       await fs.writeJson(USERS_FILE, []);
     }
@@ -49,102 +48,62 @@ async function saveUsers(users) {
 
 // Validate user data
 function validateUserData(data) {
-  const { name, email, phoneNumber, message } = data;
-  
-  if (!name || typeof name !== 'string' || name.trim().length < 2) {
+  const { name, email, phoneNumber, subject, message } = data;
+
+  if (!name || name.trim().length < 2) {
     return { valid: false, error: 'Name must be at least 2 characters long' };
   }
-  
-  if (!email || typeof email !== 'string') {
-    return { valid: false, error: 'Email is required' };
-  }
-  
-  // Basic email validation
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(email)) {
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { valid: false, error: 'Please provide a valid email address' };
   }
-  
-  if (!phoneNumber || typeof phoneNumber !== 'string' || phoneNumber.trim().length < 10) {
+  if (!phoneNumber || phoneNumber.trim().length < 10) {
     return { valid: false, error: 'Phone number must be at least 10 characters long' };
   }
-  
-  if (!message || typeof message !== 'string' || message.trim().length < 10) {
+  if (!subject || subject.trim().length < 2) {
+    return { valid: false, error: 'Subject must be at least 2 characters long' };
+  }
+  if (!message || message.trim().length < 10) {
     return { valid: false, error: 'Message must be at least 10 characters long' };
   }
-  
   return { valid: true };
 }
 
-// Routes
-
 // Health check endpoint
 app.get('/api/health', (req, res) => {
-  res.json({ 
-    status: 'ok', 
-    message: 'Portfolio API is running',
-    timestamp: new Date().toISOString()
-  });
+  res.json({ status: 'ok', message: 'Portfolio API is running', timestamp: new Date().toISOString() });
 });
 
 // Get all users
 app.get('/users', async (req, res) => {
-  try {
-    const users = await loadUsers();
-    res.json(users);
-  } catch (error) {
-    console.error('Error fetching users:', error);
-    res.status(500).json({
-      error: 'Failed to fetch users'
-    });
-  }
+  const users = await loadUsers();
+  res.json(users);
 });
 
 // Create a new user
 app.post('/users', async (req, res) => {
   try {
     const validation = validateUserData(req.body);
-    
-    if (!validation.valid) {
-      return res.status(400).json({
-        error: validation.error
-      });
-    }
+    if (!validation.valid) return res.status(400).json({ error: validation.error });
 
-    const { name, email, phoneNumber, message } = req.body;
-    
-    // Load existing users
+    const { name, email, phoneNumber, subject, message } = req.body;
     const users = await loadUsers();
-    
-    // Create new user entry
     const newUser = {
       id: users.length > 0 ? Math.max(...users.map(u => u.id || 0)) + 1 : 1,
       name: name.trim(),
       email: email.trim().toLowerCase(),
       phoneNumber: phoneNumber.trim(),
+      subject: subject.trim(),
       message: message.trim(),
       timestamp: new Date().toISOString()
     };
-
-    // Add new user
     users.push(newUser);
-    
-    // Save to file
     const saved = await saveUsers(users);
-    
-    if (!saved) {
-      return res.status(500).json({
-        error: 'Failed to save user information'
-      });
-    }
+    if (!saved) return res.status(500).json({ error: 'Failed to save user information' });
 
     res.status(201).json(newUser);
-
   } catch (error) {
     console.error('Error creating user:', error);
-    res.status(500).json({
-      error: 'Internal server error'
-    });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -152,117 +111,66 @@ app.post('/users', async (req, res) => {
 app.put('/users/:id', async (req, res) => {
   try {
     const userId = parseInt(req.params.id);
-    
-    if (isNaN(userId)) {
-      return res.status(400).json({
-        error: 'Invalid user ID'
-      });
-    }
+    if (isNaN(userId)) return res.status(400).json({ error: 'Invalid user ID' });
 
     const validation = validateUserData(req.body);
-    
-    if (!validation.valid) {
-      return res.status(400).json({
-        error: validation.error
-      });
-    }
+    if (!validation.valid) return res.status(400).json({ error: validation.error });
 
     const users = await loadUsers();
     const userIndex = users.findIndex(u => u.id === userId);
-    
-    if (userIndex === -1) {
-      return res.status(404).json({
-        error: 'User not found'
-      });
-    }
-    
-    // Update user data
-    const { name, email, phoneNumber, message } = req.body;
+    if (userIndex === -1) return res.status(404).json({ error: 'User not found' });
+
+    const { name, email, phoneNumber, subject, message } = req.body;
     users[userIndex] = {
       ...users[userIndex],
       name: name.trim(),
       email: email.trim().toLowerCase(),
       phoneNumber: phoneNumber.trim(),
+      subject: subject.trim(),
       message: message.trim(),
       updatedAt: new Date().toISOString()
     };
-    
+
     const saved = await saveUsers(users);
-    
-    if (!saved) {
-      return res.status(500).json({
-        error: 'Failed to update user'
-      });
-    }
-    
+    if (!saved) return res.status(500).json({ error: 'Failed to update user' });
+
     res.json(users[userIndex]);
   } catch (error) {
     console.error('Error updating user:', error);
-    res.status(500).json({
-      error: 'Failed to update user'
-    });
+    res.status(500).json({ error: 'Failed to update user' });
   }
 });
 
 // Delete user by ID
 app.delete('/users/:id', async (req, res) => {
-  try {
-    const userId = parseInt(req.params.id);
-    
-    if (isNaN(userId)) {
-      return res.status(400).json({
-        error: 'Invalid user ID'
-      });
-    }
+  const userId = parseInt(req.params.id);
+  if (isNaN(userId)) return res.status(400).json({ error: 'Invalid user ID' });
 
-    const users = await loadUsers();
-    const userIndex = users.findIndex(u => u.id === userId);
-    
-    if (userIndex === -1) {
-      return res.status(404).json({
-        error: 'User not found'
-      });
-    }
-    
-    users.splice(userIndex, 1);
-    const saved = await saveUsers(users);
-    
-    if (!saved) {
-      return res.status(500).json({
-        error: 'Failed to delete user'
-      });
-    }
-    
-    res.status(204).send();
-  } catch (error) {
-    console.error('Error deleting user:', error);
-    res.status(500).json({
-      error: 'Failed to delete user'
-    });
-  }
+  const users = await loadUsers();
+  const index = users.findIndex(u => u.id === userId);
+  if (index === -1) return res.status(404).json({ error: 'User not found' });
+
+  users.splice(index, 1);
+  const saved = await saveUsers(users);
+  if (!saved) return res.status(500).json({ error: 'Failed to delete user' });
+
+  res.status(204).send();
 });
 
 // 404 handler
-app.use('*', (req, res) => {
-  res.status(404).json({
-    error: 'Endpoint not found'
-  });
-});
+app.use('*', (req, res) => res.status(404).json({ error: 'Endpoint not found' }));
 
-// Error handling middleware
+// Error middleware
 app.use((err, req, res, next) => {
   console.error('Unhandled error:', err);
-  res.status(500).json({
-    error: 'Internal server error'
-  });
+  res.status(500).json({ error: 'Internal server error' });
 });
 
 // Initialize and start server
 async function startServer() {
   await initializeStorage();
-  
   app.listen(PORT, () => {
-    console.log(`Portfolio API server running on port ${PORT}`);
+    console.log(`Server running on port ${PORT}`);
     console.log(`Users endpoint: http://localhost:${PORT}/users`);
     console.log(`Health check: http://localhost:${PORT}/api/health`);
   });
